@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wheel of Life — Diary</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #faf5e8;
+    --surface: #fffcf4;
+    --surface2: #f4e8c9;
+    --border: #ddc584;
+    --accent: #cc8f1e;
+    --text: #241d0f;
+    --text-muted: #3d2f12;
+    --text-dim: #5c4a22;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; font-size: 16px; }
+
+  .header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; flex-wrap: wrap; gap: 10px; }
+  .header-left { display: flex; align-items: center; gap: 14px; }
+  .wheel-icon { width: 34px; height: 34px; flex-shrink: 0; }
+  .header h1 { font-family: 'Playfair Display', serif; font-size: 20px; font-weight: 700; color: var(--accent); }
+  .header-sub { font-size: 13px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 1px; }
+  .header-actions { display: flex; align-items: center; gap: 10px; }
+  #syncStatus { font-size: 13px; color: var(--text-dim); text-align: right; line-height: 1.4; }
+  #unsavedDot { display: none; color: #b8892e; font-weight: 500; }
+
+  .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 28px; background: var(--surface); overflow-x: auto; }
+  .tab { padding: 12px 18px; cursor: pointer; font-size: 15px; font-weight: 600; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.2s; white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .container { padding: 24px 28px; max-width: 1100px; margin: 0 auto; }
+  .page { display: none; }
+  .page.active { display: block; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+  .card-title { font-family: 'Playfair Display', serif; font-size: 17px; color: var(--accent); margin-bottom: 16px; font-style: italic; }
+
+  label { display: block; font-size: 13px; color: var(--text); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+  input, select, textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 10px 13px; border-radius: 5px; font-family: 'DM Sans', sans-serif; font-size: 15px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 60px; }
+  .form-row { margin-bottom: 14px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 5px; border: 1px solid; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 600; transition: all 0.2s; white-space: nowrap; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-ghost { background: transparent; border-color: var(--border); color: var(--text-muted); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-danger { background: transparent; border-color: #c87a6e44; color: #b0483a; }
+  .btn-danger:hover { background: #c87a6e22; }
+  .btn-sm { padding: 9px 14px; font-size: 14px; min-height: 38px; }
+
+  .mode-toggle { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; width: fit-content; }
+  .mode-btn { padding: 10px 18px; font-size: 14px; cursor: pointer; color: var(--text-muted); border: none; background: transparent; font-family: 'DM Sans', sans-serif; min-height: 38px; }
+  .mode-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
+
+  .wheel-wrap { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .wheel-svg-wrap { flex: 0 0 340px; max-width: 100%; }
+  .wheel-legend { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+  .legend-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); cursor: pointer; }
+  .legend-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+  .legend-name { font-weight: 600; font-size: 15px; flex: 1; }
+  .legend-pct { font-family: 'Playfair Display', serif; font-weight: 700; color: var(--accent); font-size: 15px; }
+  .legend-count { font-size: 13px; color: var(--text-muted); }
+
+  .entries-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .entry-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .entry-bar { width: 3px; align-self: stretch; border-radius: 2px; flex-shrink: 0; }
+  .entry-body { flex: 1; min-width: 0; }
+  .entry-area { font-size: 13px; font-weight: 600; }
+  .entry-activity { font-size: 15px; font-weight: 500; }
+  .entry-note { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+  .empty { text-align: center; padding: 30px; color: var(--text-dim); }
+  .empty .e-text { font-family: 'Playfair Display', serif; font-style: italic; font-size: 15px; color: var(--text-muted); }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid-2, .grid-cards { grid-template-columns: 1fr; } .wheel-wrap { flex-direction: column; } }
+
+  .area-card { border-radius: 8px; border: 1px solid var(--border); background: var(--surface); overflow: hidden; }
+  .area-card-head { padding: 10px 16px; color: #fff; font-family: 'Playfair Display', serif; font-size: 16px; }
+  .area-card-body { padding: 14px 16px; }
+
+  .heatmap-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .hm-row { display: flex; align-items: center; gap: 3px; margin-bottom: 3px; }
+  .hm-label { width: 100px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--text-dim); }
+  .hm-cell { width: 20px; height: 20px; border-radius: 4px; flex-shrink: 0; border: 1px solid rgba(36,29,15,0.2); }
+  .hm-axis { display: flex; gap: 3px; margin-left: 100px; margin-top: 4px; }
+  .hm-axis span { width: 20px; font-size: 10px; color: var(--text-dim); text-align: center; flex-shrink: 0; }
+
+  .color-swatches { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  .swatch.selected { border-color: var(--text); transform: scale(1.12); }
+
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 200; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 24px; width: 380px; max-width: 95vw; }
+  .modal-title { font-family: 'Playfair Display', serif; font-size: 18px; color: var(--accent); margin-bottom: 14px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  .toast { position: fixed; bottom: 24px; right: 24px; background: var(--surface); border: 1px solid var(--accent); color: var(--text); padding: 10px 18px; border-radius: 6px; font-size: 13px; z-index: 999; opacity: 0; transform: translateY(10px); transition: all 0.3s; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  hr.divider { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
+
+  .status-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .progress-bar-wrap { background: var(--border); border-radius: 999px; height: 6px; overflow: hidden; margin-top: 8px; }
+  .progress-bar-fill { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+  .goal-row { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+  .checkin-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+  .checkin-item { font-size: 13px; color: var(--text-dim); background: var(--surface2); border-radius: 5px; padding: 6px 8px; }
+  .checkin-date { font-weight: 700; color: var(--text-muted); margin-right: 6px; }
+  .status-select { width: auto; padding: 5px 10px; font-size: 13px; }
+  .add-note-row { display: flex; gap: 6px; margin-top: 8px; }
+  .add-note-row input { font-size: 13px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <svg class="wheel-icon" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="#cc8f1e" stroke-width="2"/><circle cx="20" cy="20" r="8" fill="none" stroke="#cc8f1e" stroke-width="1.5"/><line x1="20" y1="2" x2="20" y2="38" stroke="#ddc584" stroke-width="1"/><line x1="2" y1="20" x2="38" y2="20" stroke="#ddc584" stroke-width="1"/></svg>
+    <div>
+      <div class="header h1" style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:#cc8f1e;">Wheel of Life</div>
+      <div class="header-sub">Personal Diary</div>
+    </div>
+  </div>
+  <div class="header-actions">
+    <div id="syncStatus"><div id="syncStatusLine">Not yet saved to file</div><div id="unsavedDot">● unsaved changes</div></div>
+    <button class="btn btn-primary btn-sm" onclick="exportData()" id="exportBtn">Export Data</button>
+    <button class="btn btn-ghost btn-sm" onclick="document.getElementById('importFile').click()">Import Data</button>
+    <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" onclick="showPage('wheel')">🎡 Wheel</div>
+  <div class="tab" onclick="showPage('log')">📝 Log</div>
+  <div class="tab" onclick="showPage('values')">🎯 Values &amp; Goals</div>
+  <div class="tab" onclick="showPage('goals')">📊 Goals Dashboard</div>
+  <div class="tab" onclick="showPage('history')">🔥 History</div>
+  <div class="tab" onclick="showPage('areas')">⚙️ Areas</div>
+</div>
+
+<!-- WHEEL -->
+<div id="page-wheel" class="page active">
+  <div class="container">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+        <div class="card-title" style="margin-bottom:0" id="wheelTitle">Today's Wheel</div>
+        <div class="mode-toggle">
+          <button class="mode-btn active" onclick="setWheelMode('daily')">Daily</button>
+          <button class="mode-btn" onclick="setWheelMode('weekly')">Weekly (7d avg)</button>
+        </div>
+      </div>
+      <div class="wheel-wrap">
+        <div class="wheel-svg-wrap" id="wheelSvgWrap"></div>
+        <div class="wheel-legend" id="wheelLegend"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-title" id="wheelEntriesTitle">Today's Entries</div>
+      <div id="wheelEntriesList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- LOG -->
+<div id="page-log" class="page">
+  <div class="container">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">Log an Action</div>
+        <div class="form-row">
+          <label>Area</label>
+          <select id="logArea"></select>
+        </div>
+        <div class="form-row">
+          <label>Date</label>
+          <input type="date" id="logDate">
+        </div>
+        <div class="form-row">
+          <label>What did you do?</label>
+          <input type="text" id="logActivity" placeholder="e.g. Gardening, Gym, Called mum">
+        </div>
+        <div class="form-row">
+          <label>Note (optional)</label>
+          <textarea id="logNote" placeholder="Any detail worth remembering…"></textarea>
+        </div>
+        <button class="btn btn-primary" style="width:100%" onclick="addEntry()">✓ Log It</button>
+      </div>
+      <div class="card">
+        <div class="card-title">Entries for this date</div>
+        <div id="logEntriesList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- VALUES & GOALS -->
+<div id="page-values" class="page">
+  <div class="container">
+    <div class="grid-cards" id="valuesGrid"></div>
+  </div>
+</div>
+
+<!-- GOALS DASHBOARD -->
+<div id="page-goals" class="page">
+  <div class="container">
+    <div class="card">
+      <div class="card-title">All Goals — Nearest Deadline First</div>
+      <div id="goalsDashboardList"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="card-title">🏆 Achieved &amp; Archived Goals</div>
+      <div id="goalsArchiveList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- HISTORY -->
+<div id="page-history" class="page">
+  <div class="container">
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;margin-bottom:16px">
+        <div class="mode-toggle">
+          <button class="mode-btn active" onclick="setHeatMode('daily')">Daily grid</button>
+          <button class="mode-btn" onclick="setHeatMode('weekly')">Weekly grid</button>
+        </div>
+        <div class="form-row" style="margin-bottom:0;min-width:160px">
+          <label id="heatPeriodLabel">Period</label>
+          <select id="heatPeriod" onchange="renderHeatmap()"></select>
+        </div>
+      </div>
+      <div class="heatmap-scroll">
+        <div id="heatmapGrid"></div>
+        <div class="hm-axis" id="heatmapAxis"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AREAS -->
+<div id="page-areas" class="page">
+  <div class="container">
+    <div class="card">
+      <div class="card-title">Area Settings</div>
+      <div style="font-size:14px;color:var(--text-muted);margin-bottom:14px">Set the colour and how many logged actions it takes for an area to reach full colour that day.</div>
+      <div id="areasList" style="display:flex;flex-direction:column;gap:14px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete confirm modal -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal">
+    <div class="modal-title">Delete Entry?</div>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px;">This cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('deleteModal')">Cancel</button>
+      <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ===================== DATA =====================
+const DEFAULT_AREAS = [
+  { id: 'health',       name: 'Health',       color: '#1f6b52', threshold: 3 },
+  { id: 'marriage',     name: 'Marriage',     color: '#c23566', threshold: 2 },
+  { id: 'finance',      name: 'Finance',      color: '#cc8f1e', threshold: 1 },
+  { id: 'family',       name: 'Family',       color: '#1f3a6b', threshold: 2 },
+  { id: 'intellectual', name: 'Intellectual', color: '#8a5a24', threshold: 2 },
+  { id: 'home',         name: 'Home',         color: '#b8362e', threshold: 2 },
+  { id: 'social',       name: 'Social',       color: '#2e8a9e', threshold: 1 },
+];
+const SWATCHES = ['#1f6b52','#c23566','#cc8f1e','#1f3a6b','#8a5a24','#b8362e','#2e8a9e','#6b3fa0','#3a72a8','#d64d84'];
+
+const STATUS_OPTIONS = [
+  { key: 'not_started', label: 'Not started', color: '#8a7c5a' },
+  { key: 'on_track',    label: 'On track',    color: '#1f6b52' },
+  { key: 'at_risk',     label: 'At risk',     color: '#c2632e' },
+  { key: 'achieved',    label: 'Achieved',    color: '#cc8f1e' },
+];
+const HORIZONS = [
+  { key: 'sixMonth', label: '6-Month', months: 6 },
+  { key: 'twoYear',  label: '2-Year',  months: 24 },
+  { key: 'fiveYear', label: '5-Year',  months: 60 },
+];
+
+let state = { areas: [], entries: [], values: {} };
+let wheelMode = 'daily';
+let heatMode = 'daily';
+let pendingDelete = null;
+
+function todayStr() { return new Date().toISOString().slice(0, 10); }
+
+function addDaysStr(dateStr, n) {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function dateLabel(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+}
+
+function loadState() {
+  const raw = localStorage.getItem('wheel_of_life_v1');
+  if (raw) { try { state = JSON.parse(raw); } catch(e) {} }
+  if (!state.areas || !state.areas.length) state.areas = DEFAULT_AREAS.map(a => ({...a}));
+  if (!state.entries) state.entries = [];
+  if (!state.values) state.values = {};
+  const legacyMap = { sixMonth: 'g6', twoYear: 'g2', fiveYear: 'g5' };
+  state.areas.forEach(a => {
+    if (!state.values[a.id]) state.values[a.id] = { mission: '', goals: {} };
+    const v = state.values[a.id];
+    if (v.mission === undefined) v.mission = '';
+    if (!v.goals) v.goals = {};
+    if (!v.archive) v.archive = {};
+    HORIZONS.forEach(h => {
+      if (!v.goals[h.key]) {
+        const legacyText = v[legacyMap[h.key]] || '';
+        v.goals[h.key] = { text: legacyText, setDate: legacyText ? todayStr() : '', status: 'not_started', checkins: [] };
+      }
+    });
+  });
+}
+
+function saveState() {
+  localStorage.setItem('wheel_of_life_v1', JSON.stringify(state));
+  if (window._appInitDone) markUnsaved();
+}
+
+function getArea(id) { return state.areas.find(a => a.id === id) || { name: id, color: '#888', threshold: 1 }; }
+
+// ===================== INTENSITY =====================
+function dayIntensity(areaId, dateStr) {
+  const area = getArea(areaId);
+  const count = state.entries.filter(e => e.areaId === areaId && e.date === dateStr).length;
+  if (area.threshold <= 0) return count > 0 ? 1 : 0;
+  return Math.min(1, count / area.threshold);
+}
+
+function weekIntensity(areaId, endDateStr) {
+  let sum = 0;
+  for (let i = 0; i < 7; i++) sum += dayIntensity(areaId, addDaysStr(endDateStr, -i));
+  return sum / 7;
+}
+
+function dayCount(areaId, dateStr) {
+  return state.entries.filter(e => e.areaId === areaId && e.date === dateStr).length;
+}
+
+// ===================== COLOR MIX =====================
+function hexToRgb(hex) {
+  const h = hex.replace('#','');
+  return [parseInt(h.substr(0,2),16), parseInt(h.substr(2,2),16), parseInt(h.substr(4,2),16)];
+}
+function mixColor(hex, t) {
+  const base = [196, 185, 156]; // neutral taupe — reads clearly distinct from both the background and full-intensity colour
+  const [r,g,b] = hexToRgb(hex);
+  const mr = Math.round(base[0] + (r - base[0]) * t);
+  const mg = Math.round(base[1] + (g - base[1]) * t);
+  const mb = Math.round(base[2] + (b - base[2]) * t);
+  return `rgb(${mr},${mg},${mb})`;
+}
+
+// ===================== WHEEL SVG =====================
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const a = (angleDeg - 90) * Math.PI / 180;
+  return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+}
+function donutSlicePath(cx, cy, rOuter, rInner, startAngle, endAngle) {
+  const p1 = polarToCartesian(cx, cy, rOuter, endAngle);
+  const p2 = polarToCartesian(cx, cy, rOuter, startAngle);
+  const p3 = polarToCartesian(cx, cy, rInner, startAngle);
+  const p4 = polarToCartesian(cx, cy, rInner, endAngle);
+  const largeArc = (endAngle - startAngle) <= 180 ? 0 : 1;
+  return `M ${p1.x} ${p1.y} A ${rOuter} ${rOuter} 0 ${largeArc} 0 ${p2.x} ${p2.y} L ${p3.x} ${p3.y} A ${rInner} ${rInner} 0 ${largeArc} 1 ${p4.x} ${p4.y} Z`;
+}
+
+function setWheelMode(mode) {
+  wheelMode = mode;
+  document.querySelectorAll('#page-wheel .mode-btn').forEach((b,i) => b.classList.toggle('active', (i===0) === (mode==='daily')));
+  renderWheel();
+}
+
+function renderWheel() {
+  const today = todayStr();
+  const areas = state.areas;
+  const n = areas.length;
+  const gap = 6;
+  const cx = 170, cy = 170, rOuter = 150, rInner = 70;
+
+  document.getElementById('wheelTitle').textContent = wheelMode === 'daily' ? "Today's Wheel" : "This Week's Wheel (7-day average)";
+  document.getElementById('wheelEntriesTitle').textContent = wheelMode === 'daily' ? "Today's Entries" : "Entries — Last 7 Days";
+
+  let svg = `<svg viewBox="0 0 340 340" style="width:100%;max-width:340px;display:block;margin:0 auto">`;
+  let activeCount = 0;
+
+  areas.forEach((a, i) => {
+    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, today) : weekIntensity(a.id, today);
+    if (intensity >= 0.999) activeCount++;
+    const slice = 360 / n;
+    const start = i * slice + gap/2;
+    const end = (i+1) * slice - gap/2;
+    const fill = intensity <= 0 ? mixColor(a.color, 0) : mixColor(a.color, intensity);
+    svg += `<path d="${donutSlicePath(cx, cy, rOuter, rInner, start, end)}" fill="${fill}" stroke="rgba(36,29,15,0.35)" stroke-width="1.5"/>`;
+    const labelPos = polarToCartesian(cx, cy, rOuter + 20, (start+end)/2);
+    const anchor = labelPos.x > cx + 2 ? 'start' : labelPos.x < cx - 2 ? 'end' : 'middle';
+    svg += `<text x="${labelPos.x}" y="${labelPos.y}" text-anchor="${anchor}" dominant-baseline="middle" font-size="12" fill="var(--text-dim)" font-family="DM Sans, sans-serif">${a.name}</text>`;
+  });
+
+  svg += `<text x="${cx}" y="${cy-8}" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)" font-family="Playfair Display, serif">${activeCount} / ${n}</text>`;
+  svg += `<text x="${cx}" y="${cy+12}" text-anchor="middle" font-size="12" fill="var(--text-muted)" font-family="DM Sans, sans-serif">areas at full colour</text>`;
+  svg += `</svg>`;
+  document.getElementById('wheelSvgWrap').innerHTML = svg;
+
+  // Legend
+  const legend = document.getElementById('wheelLegend');
+  legend.innerHTML = areas.map(a => {
+    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, today) : weekIntensity(a.id, today);
+    const count = wheelMode === 'daily' ? dayCount(a.id, today) : state.entries.filter(e => e.areaId===a.id && e.date >= addDaysStr(today,-6) && e.date <= today).length;
+    return `
+      <div class="legend-row" onclick="showPage('log');document.getElementById('logArea').value='${a.id}'">
+        <div class="legend-dot" style="background:${a.color}"></div>
+        <div class="legend-name">${a.name}</div>
+        <div class="legend-count">${count} logged</div>
+        <div class="legend-pct">${Math.round(intensity*100)}%</div>
+      </div>
+    `;
+  }).join('');
+
+  // Entries list
+  const entriesEl = document.getElementById('wheelEntriesList');
+  const rangeStart = wheelMode === 'daily' ? today : addDaysStr(today, -6);
+  const entries = state.entries.filter(e => e.date >= rangeStart && e.date <= today).sort((a,b) => b.created > a.created ? 1 : -1);
+  if (!entries.length) {
+    entriesEl.innerHTML = `<div class="empty"><div class="e-text">Nothing logged yet — head to the Log tab</div></div>`;
+  } else {
+    entriesEl.innerHTML = `<div class="entries-list">${entries.map(e => entryCard(e)).join('')}</div>`;
+  }
+}
+
+function entryCard(e) {
+  const a = getArea(e.areaId);
+  return `
+    <div class="entry-item">
+      <div class="entry-bar" style="background:${a.color}"></div>
+      <div class="entry-body">
+        <div class="entry-area" style="color:${a.color}">${a.name} · ${dateLabel(e.date)}</div>
+        <div class="entry-activity">${e.activity}</div>
+        ${e.note ? `<div class="entry-note">${e.note}</div>` : ''}
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="deleteEntry('${e.id}')">✕</button>
+    </div>
+  `;
+}
+
+// ===================== LOG TAB =====================
+function populateAreaSelect() {
+  const sel = document.getElementById('logArea');
+  sel.innerHTML = state.areas.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+}
+
+function addEntry() {
+  const areaId = document.getElementById('logArea').value;
+  const date = document.getElementById('logDate').value;
+  const activity = document.getElementById('logActivity').value.trim();
+  const note = document.getElementById('logNote').value.trim();
+  if (!areaId || !date || !activity) { showToast('Please pick an area and describe what you did.'); return; }
+
+  state.entries.push({ id: Date.now().toString(), areaId, date, activity, note, created: new Date().toISOString() });
+  saveState();
+  document.getElementById('logActivity').value = '';
+  document.getElementById('logNote').value = '';
+  renderLogEntries();
+  showToast(`Logged: ${activity}`);
+}
+
+function renderLogEntries() {
+  const date = document.getElementById('logDate').value || todayStr();
+  const entries = state.entries.filter(e => e.date === date).sort((a,b) => b.created > a.created ? 1 : -1);
+  const el = document.getElementById('logEntriesList');
+  if (!entries.length) {
+    el.innerHTML = `<div class="empty"><div class="e-text">No entries for this date</div></div>`;
+  } else {
+    el.innerHTML = `<div class="entries-list">${entries.map(e => entryCard(e)).join('')}</div>`;
+  }
+}
+
+function deleteEntry(id) {
+  pendingDelete = id;
+  document.getElementById('deleteModal').classList.add('open');
+}
+function confirmDelete() {
+  if (pendingDelete) {
+    state.entries = state.entries.filter(e => e.id !== pendingDelete);
+    pendingDelete = null;
+    saveState();
+    renderWheel();
+    renderLogEntries();
+    closeModal('deleteModal');
+    showToast('Entry deleted');
+  }
+}
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+// ===================== VALUES & GOALS =====================
+function addMonths(dateStr, months) {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setMonth(d.getMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+function goalProgress(setDate, targetDate) {
+  if (!setDate) return 0;
+  const start = new Date(setDate + 'T12:00:00').getTime();
+  const end = new Date(targetDate + 'T12:00:00').getTime();
+  const now = new Date(todayStr() + 'T12:00:00').getTime();
+  if (end <= start) return 100;
+  return Math.max(0, Math.min(100, ((now - start) / (end - start)) * 100));
+}
+function daysLeftLabel(targetDate) {
+  const end = new Date(targetDate + 'T12:00:00').getTime();
+  const now = new Date(todayStr() + 'T12:00:00').getTime();
+  const diff = Math.round((end - now) / 86400000);
+  if (diff > 0) return `${diff} days left`;
+  if (diff === 0) return 'Due today';
+  return `${Math.abs(diff)} days overdue`;
+}
+function statusMeta(status) { return STATUS_OPTIONS.find(s => s.key === status) || STATUS_OPTIONS[0]; }
+
+function goalBlock(areaId, h, g) {
+  const target = g.setDate ? addMonths(g.setDate, h.months) : '';
+  const pct = g.setDate ? goalProgress(g.setDate, target) : 0;
+  const sm = statusMeta(g.status);
+  return `
+    <div class="form-row">
+      <label>${h.label} Goal</label>
+      <textarea onchange="updateGoalText('${areaId}','${h.key}',this.value)" placeholder="Describe your ${h.label.toLowerCase()} goal…">${g.text}</textarea>
+      ${g.setDate ? `
+        <div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap">
+          <select class="status-select" onchange="updateGoalStatus('${areaId}','${h.key}',this.value)">
+            ${STATUS_OPTIONS.map(s => `<option value="${s.key}" ${g.status===s.key?'selected':''}>${s.label}</option>`).join('')}
+          </select>
+          <span style="font-size:12px;color:var(--text-muted)">Target ${dateLabel(target)} · ${daysLeftLabel(target)}</span>
+          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${areaId}','${h.key}')" title="Archive this goal and start a fresh one">🏆 Archive &amp; start new</button>
+        </div>
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%;background:${sm.color}"></div></div>
+        <div class="add-note-row">
+          <input type="text" id="note-${areaId}-${h.key}" placeholder="Add a progress note (e.g. cholesterol result, bone density scan)">
+          <button class="btn btn-ghost btn-sm" onclick="addGoalComment('${areaId}','${h.key}')">+ Add</button>
+        </div>
+        ${g.checkins.length ? `<div class="checkin-list">${g.checkins.slice().reverse().map(c => `<div class="checkin-item"><span class="checkin-date">${dateLabel(c.date)}</span>${c.note}</div>`).join('')}</div>` : ''}
+      ` : `<div style="font-size:12px;color:var(--text-dim);margin-top:6px">Timer starts once you write this goal</div>`}
+      ${(state.values[areaId].archive[h.key] || []).length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">🏆 ${(state.values[areaId].archive[h.key]||[]).length} past ${h.label.toLowerCase()} goal${(state.values[areaId].archive[h.key]||[]).length===1?'':'s'} archived — see Goals Dashboard</div>` : ''}
+    </div>
+  `;
+}
+
+function renderValues() {
+  const grid = document.getElementById('valuesGrid');
+  grid.innerHTML = state.areas.map(a => {
+    const v = state.values[a.id];
+    return `
+      <div class="area-card">
+        <div class="area-card-head" style="background:${a.color}">${a.name}</div>
+        <div class="area-card-body">
+          <div class="form-row">
+            <label>Mission / Values</label>
+            <textarea onchange="updateMission('${a.id}',this.value)" placeholder="What does this area mean to you?">${v.mission}</textarea>
+          </div>
+          ${HORIZONS.map(h => goalBlock(a.id, h, v.goals[h.key])).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateMission(areaId, val) {
+  state.values[areaId].mission = val;
+  saveState();
+  showToast('Saved');
+}
+
+function updateGoalText(areaId, horizonKey, text) {
+  const g = state.values[areaId].goals[horizonKey];
+  if (!g.setDate && text.trim()) g.setDate = todayStr();
+  if (!text.trim()) g.setDate = '';
+  g.text = text;
+  saveState();
+  renderValues();
+  showToast('Saved');
+}
+
+function updateGoalStatus(areaId, horizonKey, status) {
+  state.values[areaId].goals[horizonKey].status = status;
+  saveState();
+  renderValues();
+  if (document.getElementById('page-goals').classList.contains('active')) renderGoalsDashboard();
+  showToast('Status updated');
+}
+
+function addGoalComment(areaId, horizonKey) {
+  const input = document.getElementById(`note-${areaId}-${horizonKey}`);
+  const note = input.value.trim();
+  if (!note) { showToast('Write a note first.'); return; }
+  state.values[areaId].goals[horizonKey].checkins.push({ id: Date.now().toString(), date: todayStr(), note });
+  saveState();
+  renderValues();
+  showToast('Progress note added');
+}
+
+function archiveGoal(areaId, horizonKey) {
+  const v = state.values[areaId];
+  const g = v.goals[horizonKey];
+  if (!g.text) return;
+  if (!v.archive) v.archive = {};
+  if (!v.archive[horizonKey]) v.archive[horizonKey] = [];
+  v.archive[horizonKey].push({
+    id: Date.now().toString(),
+    text: g.text,
+    setDate: g.setDate,
+    archivedDate: todayStr(),
+    finalStatus: g.status,
+    checkins: g.checkins,
+  });
+  v.goals[horizonKey] = { text: '', setDate: '', status: 'not_started', checkins: [] };
+  saveState();
+  renderValues();
+  if (document.getElementById('page-goals').classList.contains('active')) { renderGoalsDashboard(); renderGoalsArchive(); }
+  showToast('Goal archived — write your next one below');
+}
+
+// ===================== GOALS DASHBOARD =====================
+function renderGoalsDashboard() {
+  const el = document.getElementById('goalsDashboardList');
+  let rows = [];
+  state.areas.forEach(a => {
+    const v = state.values[a.id];
+    HORIZONS.forEach(h => {
+      const g = v.goals[h.key];
+      if (!g.text || !g.setDate) return;
+      rows.push({ area: a, horizon: h, goal: g, target: addMonths(g.setDate, h.months) });
+    });
+  });
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty"><div class="e-text">No goals set yet — add some in Values &amp; Goals</div></div>`;
+    return;
+  }
+  rows.sort((r1, r2) => r1.target > r2.target ? 1 : r1.target < r2.target ? -1 : 0);
+  el.innerHTML = rows.map(r => {
+    const pct = goalProgress(r.goal.setDate, r.target);
+    const sm = statusMeta(r.goal.status);
+    const lastNote = r.goal.checkins.length ? r.goal.checkins[r.goal.checkins.length - 1] : null;
+    return `
+      <div class="goal-row" style="border-left:4px solid ${r.area.color}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:13px;color:${r.area.color};font-weight:700">${r.area.name} · ${r.horizon.label}</div>
+            <div style="font-size:15px;font-weight:500;margin-top:2px">${r.goal.text}</div>
+          </div>
+          <span class="status-pill" style="background:${sm.color}22;color:${sm.color};border:1px solid ${sm.color}66">${sm.label}</span>
+        </div>
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%;background:${sm.color}"></div></div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:4px">Target ${dateLabel(r.target)} · ${daysLeftLabel(r.target)}</div>
+        ${lastNote ? `<div class="checkin-item" style="margin-top:8px"><span class="checkin-date">${dateLabel(lastNote.date)}</span>${lastNote.note}</div>` : ''}
+        <div class="add-note-row">
+          <input type="text" id="dash-note-${r.area.id}-${r.horizon.key}" placeholder="Add a progress note…">
+          <button class="btn btn-ghost btn-sm" onclick="addDashComment('${r.area.id}','${r.horizon.key}')">+ Add</button>
+          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${r.area.id}','${r.horizon.key}')" title="Archive this goal and start a fresh one">🏆 Archive</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function addDashComment(areaId, horizonKey) {
+  const input = document.getElementById(`dash-note-${areaId}-${horizonKey}`);
+  const note = input.value.trim();
+  if (!note) { showToast('Write a note first.'); return; }
+  state.values[areaId].goals[horizonKey].checkins.push({ id: Date.now().toString(), date: todayStr(), note });
+  saveState();
+  renderGoalsDashboard();
+  showToast('Progress note added');
+}
+
+function renderGoalsArchive() {
+  const el = document.getElementById('goalsArchiveList');
+  let rows = [];
+  state.areas.forEach(a => {
+    const v = state.values[a.id];
+    HORIZONS.forEach(h => {
+      (v.archive && v.archive[h.key] ? v.archive[h.key] : []).forEach(g => rows.push({ area: a, horizon: h, goal: g }));
+    });
+  });
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty"><div class="e-text">Nothing archived yet — goals you archive from Values &amp; Goals or the dashboard above will collect here</div></div>`;
+    return;
+  }
+  rows.sort((r1, r2) => r2.goal.archivedDate > r1.goal.archivedDate ? 1 : r2.goal.archivedDate < r1.goal.archivedDate ? -1 : 0);
+  el.innerHTML = rows.map(r => {
+    const sm = statusMeta(r.goal.finalStatus);
+    return `
+      <div class="goal-row" style="border-left:4px solid ${r.area.color};opacity:0.85">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:13px;color:${r.area.color};font-weight:700">${r.area.name} · ${r.horizon.label}</div>
+            <div style="font-size:15px;font-weight:500;margin-top:2px">${r.goal.text}</div>
+          </div>
+          <span class="status-pill" style="background:${sm.color}22;color:${sm.color};border:1px solid ${sm.color}66">${sm.label}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${dateLabel(r.goal.setDate)} → ${dateLabel(r.goal.archivedDate)}</div>
+        ${r.goal.checkins && r.goal.checkins.length ? `<div class="checkin-list">${r.goal.checkins.slice().reverse().map(c => `<div class="checkin-item"><span class="checkin-date">${dateLabel(c.date)}</span>${c.note}</div>`).join('')}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+// ===================== HISTORY HEATMAP =====================
+function setHeatMode(mode) {
+  heatMode = mode;
+  document.querySelectorAll('#page-history .mode-btn').forEach((b,i) => b.classList.toggle('active', (i===0) === (mode==='daily')));
+  populateHeatPeriod();
+  renderHeatmap();
+}
+
+function populateHeatPeriod() {
+  const sel = document.getElementById('heatPeriod');
+  document.getElementById('heatPeriodLabel').textContent = heatMode === 'daily' ? 'Days shown' : 'Weeks shown';
+  if (heatMode === 'daily') {
+    sel.innerHTML = `<option value="30">Last 30 days</option><option value="60" selected>Last 60 days</option><option value="90">Last 90 days</option><option value="180">Last 180 days</option>`;
+  } else {
+    sel.innerHTML = `<option value="12">Last 12 weeks</option><option value="26" selected>Last 26 weeks</option><option value="52">Last 52 weeks</option>`;
+  }
+}
+
+function renderHeatmap() {
+  const today = todayStr();
+  const n = parseInt(document.getElementById('heatPeriod').value);
+  const grid = document.getElementById('heatmapGrid');
+  const axis = document.getElementById('heatmapAxis');
+  const cellSize = 20;
+
+  let columns = [];
+  if (heatMode === 'daily') {
+    for (let i = n-1; i >= 0; i--) columns.push(addDaysStr(today, -i));
+  } else {
+    for (let i = n-1; i >= 0; i--) columns.push(addDaysStr(today, -7*i));
+  }
+
+  grid.innerHTML = state.areas.map(a => {
+    const cells = columns.map(colDate => {
+      const intensity = heatMode === 'daily' ? dayIntensity(a.id, colDate) : weekIntensity(a.id, colDate);
+      const title = heatMode === 'daily' ? `${a.name} · ${dateLabel(colDate)} · ${Math.round(intensity*100)}%` : `${a.name} · week ending ${dateLabel(colDate)} · ${Math.round(intensity*100)}%`;
+      const fill = mixColor(a.color, intensity);
+      return `<div class="hm-cell" style="background:${fill}" title="${title}"></div>`;
+    }).join('');
+    return `<div class="hm-row"><div class="hm-label">${a.name}</div>${cells}</div>`;
+  }).join('');
+
+  const step = heatMode === 'daily' ? Math.ceil(n/8) : Math.ceil(n/8);
+  axis.innerHTML = columns.map((c,i) => `<span>${i % step === 0 ? dateLabel(c) : ''}</span>`).join('');
+}
+
+// ===================== AREAS SETTINGS =====================
+function renderAreasSettings() {
+  const el = document.getElementById('areasList');
+  el.innerHTML = state.areas.map((a, idx) => `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:14px 16px;background:var(--surface2)">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+        <div style="width:16px;height:16px;border-radius:50%;background:${a.color}"></div>
+        <div style="font-weight:700;font-size:15px">${a.name}</div>
+      </div>
+      <div class="grid-2" style="align-items:end">
+        <div class="form-row" style="margin-bottom:0">
+          <label>Actions needed for full colour</label>
+          <input type="number" min="1" max="10" value="${a.threshold}" onchange="updateAreaThreshold('${a.id}',this.value)">
+        </div>
+        <div class="form-row" style="margin-bottom:0">
+          <label>Colour</label>
+          <div class="color-swatches">
+            ${SWATCHES.map(c => `<div class="swatch ${c===a.color?'selected':''}" style="background:${c}" onclick="updateAreaColor('${a.id}','${c}')"></div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateAreaThreshold(id, val) {
+  const a = state.areas.find(x => x.id === id);
+  a.threshold = Math.max(1, parseInt(val) || 1);
+  saveState();
+  showToast('Updated');
+}
+function updateAreaColor(id, color) {
+  const a = state.areas.find(x => x.id === id);
+  a.color = color;
+  saveState();
+  renderAreasSettings();
+  showToast('Colour updated');
+}
+
+// ===================== TABS =====================
+function showPage(p) {
+  document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.getElementById('page-' + p).classList.add('active');
+  document.querySelectorAll('.tab')[['wheel','log','values','goals','history','areas'].indexOf(p)].classList.add('active');
+
+  if (p === 'wheel') renderWheel();
+  if (p === 'log') renderLogEntries();
+  if (p === 'values') renderValues();
+  if (p === 'goals') { renderGoalsDashboard(); renderGoalsArchive(); }
+  if (p === 'history') { populateHeatPeriod(); renderHeatmap(); }
+  if (p === 'areas') renderAreasSettings();
+}
+
+// ===================== TOAST =====================
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// ===================== UNSAVED / EXPORT / IMPORT =====================
+let hasUnsavedChanges = false;
+let lastSavedTime = null;
+
+function markUnsaved() {
+  hasUnsavedChanges = true;
+  document.getElementById('unsavedDot').style.display = 'block';
+  document.getElementById('exportBtn').style.background = '#c87a6e';
+  document.getElementById('exportBtn').style.borderColor = '#c87a6e';
+  document.getElementById('exportBtn').textContent = 'Export Data ●';
+}
+function markSaved() {
+  hasUnsavedChanges = false;
+  lastSavedTime = new Date();
+  document.getElementById('unsavedDot').style.display = 'none';
+  document.getElementById('exportBtn').style.background = '';
+  document.getElementById('exportBtn').style.borderColor = '';
+  document.getElementById('exportBtn').textContent = 'Export Data';
+  updateSyncLine();
+}
+function updateSyncLine() {
+  const el = document.getElementById('syncStatusLine');
+  if (lastSavedTime) {
+    el.textContent = `Last saved ${lastSavedTime.toLocaleDateString('en-AU',{day:'numeric',month:'short'})} at ${lastSavedTime.toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'})}`;
+    el.style.color = 'var(--accent)';
+  } else if (state.lastExported) {
+    const d = new Date(state.lastExported);
+    el.textContent = `File saved ${d.toLocaleDateString('en-AU',{day:'numeric',month:'short'})} at ${d.toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'})}`;
+    el.style.color = 'var(--text-muted)';
+  } else {
+    el.textContent = 'Not yet saved to file';
+  }
+}
+
+function exportData() {
+  state.lastExported = new Date().toISOString();
+  localStorage.setItem('wheel_of_life_v1', JSON.stringify(state));
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `wheel-of-life-${todayStr()}.json`;
+  a.click();
+  markSaved();
+  showToast('✓ File downloaded');
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (!imported.areas || !imported.entries) throw new Error('Invalid format');
+      state = imported;
+      loadState();
+      localStorage.setItem('wheel_of_life_v1', JSON.stringify(state));
+      markSaved();
+      init();
+      showToast(`✓ Loaded ${imported.entries.length} entries from file`);
+    } catch(err) {
+      showToast('Import failed — check the file is a Wheel of Life backup.');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+window.addEventListener('beforeunload', e => {
+  if (hasUnsavedChanges) { e.preventDefault(); e.returnValue = 'You have unsaved changes. Export your data before leaving?'; return e.returnValue; }
+});
+
+// ===================== INIT =====================
+function init() {
+  loadState();
+  document.getElementById('logDate').value = todayStr();
+  populateAreaSelect();
+  populateHeatPeriod();
+  updateSyncLine();
+  renderWheel();
+  document.getElementById('logDate').addEventListener('change', renderLogEntries);
+}
+
+init();
+window._appInitDone = true;
+if (!state.lastExported) markUnsaved();
+else { hasUnsavedChanges = false; document.getElementById('unsavedDot').style.display = 'none'; }
+</script>
+</body>
+</html>
