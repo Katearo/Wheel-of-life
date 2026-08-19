@@ -59,6 +59,9 @@
   .mode-btn { padding: 10px 18px; font-size: 14px; cursor: pointer; color: var(--text-muted); border: none; background: transparent; font-family: 'DM Sans', sans-serif; min-height: 38px; }
   .mode-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
 
+  .date-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .date-nav-label { font-family: 'Playfair Display', serif; font-size: 16px; color: var(--text); min-width: 150px; text-align: center; }
+
   .wheel-wrap { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
   .wheel-svg-wrap { flex: 0 0 480px; max-width: 100%; }
   .wheel-legend { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
@@ -118,6 +121,12 @@
   .status-select { width: auto; padding: 5px 10px; font-size: 13px; }
   .add-note-row { display: flex; gap: 6px; margin-top: 8px; }
   .add-note-row input { font-size: 13px; padding: 6px 10px; }
+
+  .bucket-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); margin-bottom: 7px; }
+  .bucket-item input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+  .bucket-text { flex: 1; font-size: 15px; }
+  .bucket-item.done .bucket-text { text-decoration: line-through; color: var(--text-dim); }
+  .bucket-date { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -151,12 +160,18 @@
 <div id="page-wheel" class="page active">
   <div class="container">
     <div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px">
         <div class="card-title" style="margin-bottom:0" id="wheelTitle">Today's Wheel</div>
         <div class="mode-toggle">
           <button class="mode-btn active" onclick="setWheelMode('daily')">Daily</button>
           <button class="mode-btn" onclick="setWheelMode('weekly')">Weekly (7d avg)</button>
         </div>
+      </div>
+      <div class="date-nav">
+        <button class="btn btn-ghost btn-sm" onclick="navWheelDate(-1)">◀</button>
+        <div class="date-nav-label" id="wheelDateLabel"></div>
+        <button class="btn btn-ghost btn-sm" onclick="navWheelDate(1)" id="wheelNextBtn">▶</button>
+        <button class="btn btn-ghost btn-sm" onclick="goToTodayWheel()" id="wheelTodayBtn" style="display:none">Today</button>
       </div>
       <div class="wheel-wrap">
         <div class="wheel-svg-wrap" id="wheelSvgWrap"></div>
@@ -207,6 +222,18 @@
 <div id="page-values" class="page">
   <div class="container">
     <div class="grid-cards" id="valuesGrid"></div>
+
+    <div class="area-card" style="margin-top:20px">
+      <div class="area-card-head" style="background:#6b3fa0">🪣 Personal — Bucket List</div>
+      <div class="area-card-body">
+        <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Things you want to do someday — no deadline, no status, just the dream. Tick them off as they happen.</div>
+        <div class="add-note-row" style="margin-bottom:14px">
+          <input type="text" id="bucketInput" placeholder="e.g. Visit the Louvre and see the Coronation of Napoleon, Lease a horse, see a glacier…">
+          <button class="btn btn-primary btn-sm" onclick="addBucketItem()">+ Add</button>
+        </div>
+        <div id="bucketList"></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -298,6 +325,7 @@ const HORIZONS = [
 
 let state = { areas: [], entries: [], values: {} };
 let wheelMode = 'daily';
+let wheelDate = null; // set to todayStr() in init, once todayStr() is defined
 let heatMode = 'daily';
 let pendingDelete = null;
 
@@ -319,6 +347,7 @@ function loadState() {
   if (raw) { try { state = JSON.parse(raw); } catch(e) {} }
   if (!state.areas || !state.areas.length) state.areas = DEFAULT_AREAS.map(a => ({...a}));
   if (!state.entries) state.entries = [];
+  if (!state.bucketList) state.bucketList = [];
   if (!state.values) state.values = {};
   const legacyMap = { sixMonth: 'g6', twoYear: 'g2', fiveYear: 'g5' };
   state.areas.forEach(a => {
@@ -328,9 +357,13 @@ function loadState() {
     if (!v.goals) v.goals = {};
     if (!v.archive) v.archive = {};
     HORIZONS.forEach(h => {
-      if (!v.goals[h.key]) {
+      const existing = v.goals[h.key];
+      if (!existing) {
         const legacyText = v[legacyMap[h.key]] || '';
-        v.goals[h.key] = { text: legacyText, setDate: legacyText ? todayStr() : '', status: 'not_started', checkins: [] };
+        v.goals[h.key] = legacyText ? [{ id: Date.now().toString() + h.key, text: legacyText, setDate: todayStr(), status: 'not_started', checkins: [] }] : [];
+      } else if (!Array.isArray(existing)) {
+        // migrate single-goal object (older version) into an array
+        v.goals[h.key] = existing.text ? [{ id: Date.now().toString() + h.key, ...existing }] : [];
       }
     });
   });
@@ -395,21 +428,41 @@ function setWheelMode(mode) {
   renderWheel();
 }
 
+function navWheelDate(delta) {
+  const next = addDaysStr(wheelDate, delta);
+  if (next > todayStr()) return; // can't go into the future
+  wheelDate = next;
+  renderWheel();
+}
+
+function goToTodayWheel() {
+  wheelDate = todayStr();
+  renderWheel();
+}
+
 function renderWheel() {
   const today = todayStr();
+  const refDate = wheelDate;
+  const isToday = refDate === today;
   const areas = state.areas;
   const n = areas.length;
   const gap = 6;
   const cx = 240, cy = 170, rOuter = 130, rInner = 60;
 
-  document.getElementById('wheelTitle').textContent = wheelMode === 'daily' ? "Today's Wheel" : "This Week's Wheel (7-day average)";
-  document.getElementById('wheelEntriesTitle').textContent = wheelMode === 'daily' ? "Today's Entries" : "Entries — Last 7 Days";
+  document.getElementById('wheelDateLabel').textContent = isToday ? 'Today' : dateLabel(refDate);
+  document.getElementById('wheelNextBtn').disabled = isToday;
+  document.getElementById('wheelNextBtn').style.opacity = isToday ? '0.4' : '1';
+  document.getElementById('wheelTodayBtn').style.display = isToday ? 'none' : 'inline-flex';
+
+  const dayLabelText = isToday ? "Today's" : `${dateLabel(refDate)}'s`;
+  document.getElementById('wheelTitle').textContent = wheelMode === 'daily' ? `${dayLabelText} Wheel` : `Week ending ${dateLabel(refDate)} (7-day average)`;
+  document.getElementById('wheelEntriesTitle').textContent = wheelMode === 'daily' ? `${dayLabelText} Entries` : `Entries — 7 Days to ${dateLabel(refDate)}`;
 
   let svg = `<svg viewBox="0 0 480 340" style="width:100%;max-width:480px;display:block;margin:0 auto">`;
   let activeCount = 0;
 
   areas.forEach((a, i) => {
-    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, today) : weekIntensity(a.id, today);
+    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, refDate) : weekIntensity(a.id, refDate);
     if (intensity >= 0.999) activeCount++;
     const slice = 360 / n;
     const start = i * slice + gap/2;
@@ -429,10 +482,10 @@ function renderWheel() {
   // Legend
   const legend = document.getElementById('wheelLegend');
   legend.innerHTML = areas.map(a => {
-    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, today) : weekIntensity(a.id, today);
-    const count = wheelMode === 'daily' ? dayCount(a.id, today) : state.entries.filter(e => e.areaId===a.id && e.date >= addDaysStr(today,-6) && e.date <= today).length;
+    const intensity = wheelMode === 'daily' ? dayIntensity(a.id, refDate) : weekIntensity(a.id, refDate);
+    const count = wheelMode === 'daily' ? dayCount(a.id, refDate) : state.entries.filter(e => e.areaId===a.id && e.date >= addDaysStr(refDate,-6) && e.date <= refDate).length;
     return `
-      <div class="legend-row" onclick="showPage('log');document.getElementById('logArea').value='${a.id}'">
+      <div class="legend-row" onclick="showPage('log');document.getElementById('logArea').value='${a.id}';document.getElementById('logDate').value='${refDate}';renderLogEntries();">
         <div class="legend-dot" style="background:${a.color}"></div>
         <div class="legend-name">${a.name}</div>
         <div class="legend-count">${count} logged</div>
@@ -443,10 +496,10 @@ function renderWheel() {
 
   // Entries list
   const entriesEl = document.getElementById('wheelEntriesList');
-  const rangeStart = wheelMode === 'daily' ? today : addDaysStr(today, -6);
-  const entries = state.entries.filter(e => e.date >= rangeStart && e.date <= today).sort((a,b) => b.created > a.created ? 1 : -1);
+  const rangeStart = wheelMode === 'daily' ? refDate : addDaysStr(refDate, -6);
+  const entries = state.entries.filter(e => e.date >= rangeStart && e.date <= refDate).sort((a,b) => b.created > a.created ? 1 : -1);
   if (!entries.length) {
-    entriesEl.innerHTML = `<div class="empty"><div class="e-text">Nothing logged yet — head to the Log tab</div></div>`;
+    entriesEl.innerHTML = `<div class="empty"><div class="e-text">Nothing logged for this ${wheelMode === 'daily' ? 'day' : 'period'}</div></div>`;
   } else {
     entriesEl.innerHTML = `<div class="entries-list">${entries.map(e => entryCard(e)).join('')}</div>`;
   }
@@ -540,30 +593,47 @@ function daysLeftLabel(targetDate) {
 }
 function statusMeta(status) { return STATUS_OPTIONS.find(s => s.key === status) || STATUS_OPTIONS[0]; }
 
-function goalBlock(areaId, h, g) {
+function goalCard(areaId, h, g) {
   const target = g.setDate ? addMonths(g.setDate, h.months) : '';
   const pct = g.setDate ? goalProgress(g.setDate, target) : 0;
   const sm = statusMeta(g.status);
   return `
-    <div class="form-row">
-      <label>${h.label} Goal</label>
-      <textarea onchange="updateGoalText('${areaId}','${h.key}',this.value)" placeholder="Describe your ${h.label.toLowerCase()} goal…">${g.text}</textarea>
+    <div style="border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:10px;background:var(--bg)">
+      <textarea onchange="updateGoalText('${areaId}','${h.key}','${g.id}',this.value)" placeholder="Describe a ${h.label.toLowerCase()} goal…">${g.text}</textarea>
       ${g.setDate ? `
         <div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap">
-          <select class="status-select" onchange="updateGoalStatus('${areaId}','${h.key}',this.value)">
+          <select class="status-select" onchange="updateGoalStatus('${areaId}','${h.key}','${g.id}',this.value)">
             ${STATUS_OPTIONS.map(s => `<option value="${s.key}" ${g.status===s.key?'selected':''}>${s.label}</option>`).join('')}
           </select>
           <span style="font-size:12px;color:var(--text-muted)">Target ${dateLabel(target)} · ${daysLeftLabel(target)}</span>
-          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${areaId}','${h.key}')" title="Archive this goal and start a fresh one">🏆 Archive &amp; start new</button>
+          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${areaId}','${h.key}','${g.id}')" title="Archive this goal and start a fresh one">🏆 Archive</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteGoal('${areaId}','${h.key}','${g.id}')" title="Remove this goal">✕ Remove</button>
         </div>
         <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%;background:${sm.color}"></div></div>
         <div class="add-note-row">
-          <input type="text" id="note-${areaId}-${h.key}" placeholder="Add a progress note (e.g. cholesterol result, bone density scan)">
-          <button class="btn btn-ghost btn-sm" onclick="addGoalComment('${areaId}','${h.key}')">+ Add</button>
+          <input type="text" id="note-${areaId}-${h.key}-${g.id}" placeholder="Add a progress note (e.g. cholesterol result, bone density scan)">
+          <button class="btn btn-ghost btn-sm" onclick="addGoalComment('${areaId}','${h.key}','${g.id}')">+ Add</button>
         </div>
         ${g.checkins.length ? `<div class="checkin-list">${g.checkins.slice().reverse().map(c => `<div class="checkin-item"><span class="checkin-date">${dateLabel(c.date)}</span>${c.note}</div>`).join('')}</div>` : ''}
-      ` : `<div style="font-size:12px;color:var(--text-dim);margin-top:6px">Timer starts once you write this goal</div>`}
-      ${(state.values[areaId].archive[h.key] || []).length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">🏆 ${(state.values[areaId].archive[h.key]||[]).length} past ${h.label.toLowerCase()} goal${(state.values[areaId].archive[h.key]||[]).length===1?'':'s'} archived — see Goals Dashboard</div>` : ''}
+      ` : `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+          <span style="font-size:12px;color:var(--text-dim)">Timer starts once you write this goal</span>
+          <button class="btn btn-danger btn-sm" onclick="deleteGoal('${areaId}','${h.key}','${g.id}')">✕ Remove</button>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function horizonSection(areaId, h) {
+  const goals = state.values[areaId].goals[h.key];
+  const archivedCount = (state.values[areaId].archive[h.key] || []).length;
+  return `
+    <div class="form-row">
+      <label>${h.label} Goals</label>
+      ${goals.map(g => goalCard(areaId, h, g)).join('')}
+      <button class="btn btn-ghost btn-sm" onclick="addNewGoal('${areaId}','${h.key}')">+ Add another ${h.label.toLowerCase()} goal</button>
+      ${archivedCount ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">🏆 ${archivedCount} past ${h.label.toLowerCase()} goal${archivedCount===1?'':'s'} archived — see Goals Dashboard</div>` : ''}
     </div>
   `;
 }
@@ -580,7 +650,7 @@ function renderValues() {
             <label>Mission / Values</label>
             <textarea onchange="updateMission('${a.id}',this.value)" placeholder="What does this area mean to you?">${v.mission}</textarea>
           </div>
-          ${HORIZONS.map(h => goalBlock(a.id, h, v.goals[h.key])).join('')}
+          ${HORIZONS.map(h => horizonSection(a.id, h)).join('')}
         </div>
       </div>
     `;
@@ -593,8 +663,73 @@ function updateMission(areaId, val) {
   showToast('Saved');
 }
 
-function updateGoalText(areaId, horizonKey, text) {
-  const g = state.values[areaId].goals[horizonKey];
+// ===================== BUCKET LIST =====================
+function renderBucketList() {
+  const el = document.getElementById('bucketList');
+  if (!state.bucketList.length) {
+    el.innerHTML = `<div class="empty"><div class="e-text">Nothing on the list yet — add your first dream above</div></div>`;
+    return;
+  }
+  const sorted = [...state.bucketList].sort((a, b) => (a.done === b.done) ? 0 : a.done ? 1 : -1);
+  el.innerHTML = sorted.map(item => `
+    <div class="bucket-item ${item.done ? 'done' : ''}">
+      <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleBucketItem('${item.id}')">
+      <div class="bucket-text">${item.text}</div>
+      ${item.done && item.doneDate ? `<div class="bucket-date">✓ ${dateLabel(item.doneDate)}</div>` : ''}
+      <button class="btn btn-danger btn-sm" onclick="deleteBucketItem('${item.id}')">✕</button>
+    </div>
+  `).join('');
+}
+
+function addBucketItem() {
+  const input = document.getElementById('bucketInput');
+  const text = input.value.trim();
+  if (!text) { showToast('Write something first.'); return; }
+  state.bucketList.push({ id: Date.now().toString(), text, done: false, addedDate: todayStr(), doneDate: '' });
+  input.value = '';
+  saveState();
+  renderBucketList();
+  showToast('Added to your bucket list');
+}
+
+function toggleBucketItem(id) {
+  const item = state.bucketList.find(i => i.id === id);
+  if (!item) return;
+  item.done = !item.done;
+  item.doneDate = item.done ? todayStr() : '';
+  saveState();
+  renderBucketList();
+  if (item.done) showToast('🎉 Ticked off!');
+}
+
+function deleteBucketItem(id) {
+  state.bucketList = state.bucketList.filter(i => i.id !== id);
+  saveState();
+  renderBucketList();
+  showToast('Removed');
+}
+
+function findGoal(areaId, horizonKey, goalId) {
+  return state.values[areaId].goals[horizonKey].find(g => g.id === goalId);
+}
+
+function addNewGoal(areaId, horizonKey) {
+  state.values[areaId].goals[horizonKey].push({ id: Date.now().toString() + Math.random().toString(36).slice(2,6), text: '', setDate: '', status: 'not_started', checkins: [] });
+  saveState();
+  renderValues();
+}
+
+function deleteGoal(areaId, horizonKey, goalId) {
+  state.values[areaId].goals[horizonKey] = state.values[areaId].goals[horizonKey].filter(g => g.id !== goalId);
+  saveState();
+  renderValues();
+  if (document.getElementById('page-goals').classList.contains('active')) renderGoalsDashboard();
+  showToast('Goal removed');
+}
+
+function updateGoalText(areaId, horizonKey, goalId, text) {
+  const g = findGoal(areaId, horizonKey, goalId);
+  if (!g) return;
   if (!g.setDate && text.trim()) g.setDate = todayStr();
   if (!text.trim()) g.setDate = '';
   g.text = text;
@@ -603,27 +738,34 @@ function updateGoalText(areaId, horizonKey, text) {
   showToast('Saved');
 }
 
-function updateGoalStatus(areaId, horizonKey, status) {
-  state.values[areaId].goals[horizonKey].status = status;
+function updateGoalStatus(areaId, horizonKey, goalId, status) {
+  const g = findGoal(areaId, horizonKey, goalId);
+  if (!g) return;
+  g.status = status;
   saveState();
   renderValues();
   if (document.getElementById('page-goals').classList.contains('active')) renderGoalsDashboard();
   showToast('Status updated');
 }
 
-function addGoalComment(areaId, horizonKey) {
-  const input = document.getElementById(`note-${areaId}-${horizonKey}`);
+function addGoalComment(areaId, horizonKey, goalId) {
+  const input = document.getElementById(`note-${areaId}-${horizonKey}-${goalId}`);
   const note = input.value.trim();
   if (!note) { showToast('Write a note first.'); return; }
-  state.values[areaId].goals[horizonKey].checkins.push({ id: Date.now().toString(), date: todayStr(), note });
+  const g = findGoal(areaId, horizonKey, goalId);
+  if (!g) return;
+  g.checkins.push({ id: Date.now().toString(), date: todayStr(), note });
   saveState();
   renderValues();
   showToast('Progress note added');
 }
 
-function archiveGoal(areaId, horizonKey) {
+function archiveGoal(areaId, horizonKey, goalId) {
   const v = state.values[areaId];
-  const g = v.goals[horizonKey];
+  const arr = v.goals[horizonKey];
+  const idx = arr.findIndex(g => g.id === goalId);
+  if (idx === -1) return;
+  const g = arr[idx];
   if (!g.text) return;
   if (!v.archive) v.archive = {};
   if (!v.archive[horizonKey]) v.archive[horizonKey] = [];
@@ -635,11 +777,11 @@ function archiveGoal(areaId, horizonKey) {
     finalStatus: g.status,
     checkins: g.checkins,
   });
-  v.goals[horizonKey] = { text: '', setDate: '', status: 'not_started', checkins: [] };
+  arr.splice(idx, 1);
   saveState();
   renderValues();
   if (document.getElementById('page-goals').classList.contains('active')) { renderGoalsDashboard(); renderGoalsArchive(); }
-  showToast('Goal archived — write your next one below');
+  showToast('Goal archived — write your next one above');
 }
 
 // ===================== GOALS DASHBOARD =====================
@@ -649,9 +791,10 @@ function renderGoalsDashboard() {
   state.areas.forEach(a => {
     const v = state.values[a.id];
     HORIZONS.forEach(h => {
-      const g = v.goals[h.key];
-      if (!g.text || !g.setDate) return;
-      rows.push({ area: a, horizon: h, goal: g, target: addMonths(g.setDate, h.months) });
+      (v.goals[h.key] || []).forEach(g => {
+        if (!g.text || !g.setDate) return;
+        rows.push({ area: a, horizon: h, goal: g, target: addMonths(g.setDate, h.months) });
+      });
     });
   });
   if (!rows.length) {
@@ -676,20 +819,22 @@ function renderGoalsDashboard() {
         <div style="font-size:12px;color:var(--text-muted);margin-top:4px">Target ${dateLabel(r.target)} · ${daysLeftLabel(r.target)}</div>
         ${lastNote ? `<div class="checkin-item" style="margin-top:8px"><span class="checkin-date">${dateLabel(lastNote.date)}</span>${lastNote.note}</div>` : ''}
         <div class="add-note-row">
-          <input type="text" id="dash-note-${r.area.id}-${r.horizon.key}" placeholder="Add a progress note…">
-          <button class="btn btn-ghost btn-sm" onclick="addDashComment('${r.area.id}','${r.horizon.key}')">+ Add</button>
-          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${r.area.id}','${r.horizon.key}')" title="Archive this goal and start a fresh one">🏆 Archive</button>
+          <input type="text" id="dash-note-${r.area.id}-${r.horizon.key}-${r.goal.id}" placeholder="Add a progress note…">
+          <button class="btn btn-ghost btn-sm" onclick="addDashComment('${r.area.id}','${r.horizon.key}','${r.goal.id}')">+ Add</button>
+          <button class="btn btn-ghost btn-sm" onclick="archiveGoal('${r.area.id}','${r.horizon.key}','${r.goal.id}')" title="Archive this goal and start a fresh one">🏆 Archive</button>
         </div>
       </div>
     `;
   }).join('');
 }
 
-function addDashComment(areaId, horizonKey) {
-  const input = document.getElementById(`dash-note-${areaId}-${horizonKey}`);
+function addDashComment(areaId, horizonKey, goalId) {
+  const input = document.getElementById(`dash-note-${areaId}-${horizonKey}-${goalId}`);
   const note = input.value.trim();
   if (!note) { showToast('Write a note first.'); return; }
-  state.values[areaId].goals[horizonKey].checkins.push({ id: Date.now().toString(), date: todayStr(), note });
+  const g = findGoal(areaId, horizonKey, goalId);
+  if (!g) return;
+  g.checkins.push({ id: Date.now().toString(), date: todayStr(), note });
   saveState();
   renderGoalsDashboard();
   showToast('Progress note added');
@@ -821,7 +966,7 @@ function showPage(p) {
 
   if (p === 'wheel') renderWheel();
   if (p === 'log') renderLogEntries();
-  if (p === 'values') renderValues();
+  if (p === 'values') { renderValues(); renderBucketList(); }
   if (p === 'goals') { renderGoalsDashboard(); renderGoalsArchive(); }
   if (p === 'history') { populateHeatPeriod(); renderHeatmap(); }
   if (p === 'areas') renderAreasSettings();
@@ -910,6 +1055,7 @@ window.addEventListener('beforeunload', e => {
 // ===================== INIT =====================
 function init() {
   loadState();
+  wheelDate = todayStr();
   document.getElementById('logDate').value = todayStr();
   populateAreaSelect();
   populateHeatPeriod();
