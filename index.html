@@ -127,6 +127,10 @@
   .bucket-text { flex: 1; font-size: 15px; }
   .bucket-item.done .bucket-text { text-decoration: line-through; color: var(--text-dim); }
   .bucket-date { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+  .bucket-thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; flex-shrink: 0; cursor: pointer; border: 1px solid var(--border); }
+  .bucket-thumb-placeholder { width: 64px; height: 64px; border-radius: 8px; background: var(--bg); border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; font-size: 22px; opacity: 0.55; }
+  .bucket-thumb-placeholder:hover { opacity: 1; }
+  .bucket-comment { background: var(--surface); }
 </style>
 </head>
 <body>
@@ -151,6 +155,7 @@
   <div class="tab active" onclick="showPage('wheel')">🎡 Wheel</div>
   <div class="tab" onclick="showPage('log')">📝 Log</div>
   <div class="tab" onclick="showPage('values')">🎯 Values &amp; Goals</div>
+  <div class="tab" onclick="showPage('bucket')">🪣 Bucket List</div>
   <div class="tab" onclick="showPage('goals')">📊 Goals Dashboard</div>
   <div class="tab" onclick="showPage('history')">🔥 History</div>
   <div class="tab" onclick="showPage('areas')">⚙️ Areas</div>
@@ -222,11 +227,16 @@
 <div id="page-values" class="page">
   <div class="container">
     <div class="grid-cards" id="valuesGrid"></div>
+  </div>
+</div>
 
-    <div class="area-card" style="margin-top:20px">
+<!-- BUCKET LIST -->
+<div id="page-bucket" class="page">
+  <div class="container">
+    <div class="area-card">
       <div class="area-card-head" style="background:#6b3fa0">🪣 Personal — Bucket List</div>
       <div class="area-card-body">
-        <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Things you want to do someday — no deadline, no status, just the dream. Tick them off as they happen.</div>
+        <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Things you want to do someday — no deadline, no status, just the dream. Tick them off as they happen. Add a photo for inspiration if you like.</div>
         <div class="add-note-row" style="margin-bottom:14px">
           <input type="text" id="bucketInput" placeholder="e.g. Visit the Louvre and see the Coronation of Napoleon, Lease a horse, see a glacier…">
           <button class="btn btn-primary btn-sm" onclick="addBucketItem()">+ Add</button>
@@ -296,6 +306,23 @@
   </div>
 </div>
 
+<!-- Bucket list inspiration image modal -->
+<div class="modal-overlay" id="imageModal">
+  <div class="modal" style="width:520px">
+    <div class="modal-title">Inspiration Image</div>
+    <div id="pasteZone" tabindex="0" contenteditable="true" onpaste="handleImagePaste(event)"
+      style="border:2px dashed var(--border);border-radius:8px;padding:22px 16px;text-align:center;font-size:13px;color:var(--text-dim);min-height:50px;outline:none;cursor:text;background:var(--bg)">
+      Click here, then paste (Cmd/Ctrl+V) a copied image
+    </div>
+    <div id="imagePreview"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('imageModal')">Cancel</button>
+      <button class="btn btn-danger" id="imageRemoveBtn" style="display:none" onclick="removeItemImage(pendingImageItemId)">Remove Image</button>
+      <button class="btn btn-primary" id="imageSaveBtn" disabled onclick="saveImageModal()">Save</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -339,7 +366,19 @@ function addDaysStr(dateStr, n) {
 
 function dateLabel(dateStr) {
   const d = new Date(dateStr + 'T12:00:00');
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' });
+}
+
+function dateLabelAxis(dateStr) {
+  // compact, no year — used only for the tight heatmap axis where space is limited
+  const d = new Date(dateStr + 'T12:00:00');
   return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+}
+
+function dateLabelFull(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T12:00:00');
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function loadState() {
@@ -348,6 +387,11 @@ function loadState() {
   if (!state.areas || !state.areas.length) state.areas = DEFAULT_AREAS.map(a => ({...a}));
   if (!state.entries) state.entries = [];
   if (!state.bucketList) state.bucketList = [];
+  state.bucketList.forEach(item => {
+    if (item.hasImage === undefined) item.hasImage = false;
+    if (item.date === undefined) item.date = item.doneDate || item.addedDate || todayStr();
+    if (item.comment === undefined) item.comment = '';
+  });
   if (!state.values) state.values = {};
   const legacyMap = { sixMonth: 'g6', twoYear: 'g2', fiveYear: 'g5' };
   state.areas.forEach(a => {
@@ -663,6 +707,48 @@ function updateMission(areaId, val) {
   showToast('Saved');
 }
 
+// ===================== BUCKET LIST IMAGE STORAGE (IndexedDB) =====================
+let _imgDb = null;
+function openImageDB() {
+  if (_imgDb) return Promise.resolve(_imgDb);
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('wheel_of_life_images', 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('images')) db.createObjectStore('images');
+    };
+    req.onsuccess = e => { _imgDb = e.target.result; resolve(_imgDb); };
+    req.onerror = e => reject(e);
+  });
+}
+async function saveImage(id, dataUrl) {
+  const db = await openImageDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readwrite');
+    tx.objectStore('images').put(dataUrl, id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e);
+  });
+}
+async function getImage(id) {
+  const db = await openImageDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readonly');
+    const req = tx.objectStore('images').get(id);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = e => reject(e);
+  });
+}
+async function deleteImage(id) {
+  const db = await openImageDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('images', 'readwrite');
+    tx.objectStore('images').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e);
+  });
+}
+
 // ===================== BUCKET LIST =====================
 function renderBucketList() {
   const el = document.getElementById('bucketList');
@@ -673,19 +759,42 @@ function renderBucketList() {
   const sorted = [...state.bucketList].sort((a, b) => (a.done === b.done) ? 0 : a.done ? 1 : -1);
   el.innerHTML = sorted.map(item => `
     <div class="bucket-item ${item.done ? 'done' : ''}">
-      <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleBucketItem('${item.id}')">
-      <div class="bucket-text">${item.text}</div>
-      ${item.done && item.doneDate ? `<div class="bucket-date">✓ ${dateLabel(item.doneDate)}</div>` : ''}
-      <button class="btn btn-danger btn-sm" onclick="deleteBucketItem('${item.id}')">✕</button>
+      <div style="display:flex;align-items:flex-start;gap:12px">
+        ${item.hasImage
+          ? `<img class="bucket-thumb" id="thumb-${item.id}" onclick="openImageModal('${item.id}')" title="View / replace image">`
+          : `<div class="bucket-thumb-placeholder" onclick="openImageModal('${item.id}')" title="Add an inspiration image">📷</div>`}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleBucketItem('${item.id}')">
+            <div class="bucket-text">${item.text}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
+            <input type="date" value="${item.date || ''}" onchange="updateBucketDate('${item.id}',this.value)" style="width:auto;padding:5px 8px;font-size:13px">
+            <span class="bucket-date">${item.date ? dateLabelFull(item.date) : ''}</span>
+            ${item.done ? `<span class="bucket-date" style="color:var(--accent);font-weight:600">✓ Done</span>` : ''}
+          </div>
+          <input type="text" class="bucket-comment" value="${item.comment || ''}" placeholder="Add a comment…" onchange="updateBucketComment('${item.id}',this.value)" style="margin-top:8px;font-size:13px;padding:6px 10px;width:100%">
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="deleteBucketItem('${item.id}')">✕</button>
+      </div>
     </div>
   `).join('');
+  sorted.forEach(item => { if (item.hasImage) loadThumb(item.id); });
+}
+
+async function loadThumb(id) {
+  try {
+    const dataUrl = await getImage(id);
+    const el = document.getElementById(`thumb-${id}`);
+    if (el && dataUrl) el.src = dataUrl;
+  } catch(e) {}
 }
 
 function addBucketItem() {
   const input = document.getElementById('bucketInput');
   const text = input.value.trim();
   if (!text) { showToast('Write something first.'); return; }
-  state.bucketList.push({ id: Date.now().toString(), text, done: false, addedDate: todayStr(), doneDate: '' });
+  state.bucketList.push({ id: Date.now().toString(), text, done: false, date: todayStr(), comment: '', hasImage: false });
   input.value = '';
   saveState();
   renderBucketList();
@@ -696,17 +805,111 @@ function toggleBucketItem(id) {
   const item = state.bucketList.find(i => i.id === id);
   if (!item) return;
   item.done = !item.done;
-  item.doneDate = item.done ? todayStr() : '';
   saveState();
   renderBucketList();
   if (item.done) showToast('🎉 Ticked off!');
 }
 
+function updateBucketDate(id, val) {
+  const item = state.bucketList.find(i => i.id === id);
+  if (!item) return;
+  item.date = val;
+  saveState();
+  renderBucketList();
+}
+
+function updateBucketComment(id, val) {
+  const item = state.bucketList.find(i => i.id === id);
+  if (!item) return;
+  item.comment = val.trim();
+  saveState();
+  showToast('Saved');
+}
+
 function deleteBucketItem(id) {
+  const item = state.bucketList.find(i => i.id === id);
   state.bucketList = state.bucketList.filter(i => i.id !== id);
   saveState();
   renderBucketList();
+  if (item && item.hasImage) deleteImage(id).catch(()=>{});
   showToast('Removed');
+}
+
+// ===================== BUCKET LIST INSPIRATION IMAGE =====================
+let pendingImageItemId = null;
+let pendingImageData = null;
+
+async function openImageModal(itemId) {
+  pendingImageItemId = itemId;
+  pendingImageData = null;
+  const item = state.bucketList.find(i => i.id === itemId);
+  const preview = document.getElementById('imagePreview');
+  const removeBtn = document.getElementById('imageRemoveBtn');
+  const saveBtn = document.getElementById('imageSaveBtn');
+  const pasteZone = document.getElementById('pasteZone');
+  preview.innerHTML = '';
+  removeBtn.style.display = 'none';
+  saveBtn.disabled = true;
+  pasteZone.textContent = 'Click here, then paste (Cmd/Ctrl+V) a copied image';
+  document.getElementById('imageModal').classList.add('open');
+
+  if (item && item.hasImage) {
+    try {
+      const dataUrl = await getImage(itemId);
+      if (dataUrl) {
+        preview.innerHTML = `<img src="${dataUrl}" style="max-width:100%;max-height:380px;border-radius:6px;display:block;margin:12px auto">`;
+        removeBtn.style.display = 'inline-flex';
+        pasteZone.textContent = 'Paste a new image to replace this one';
+      }
+    } catch(e) {}
+  }
+  setTimeout(() => pasteZone.focus(), 100);
+}
+
+function handleImagePaste(e) {
+  const items = (e.clipboardData || window.clipboardData).items;
+  if (!items) return;
+  for (const it of items) {
+    if (it.type.indexOf('image') !== -1) {
+      const blob = it.getAsFile();
+      const reader = new FileReader();
+      reader.onload = ev => {
+        pendingImageData = ev.target.result;
+        document.getElementById('imagePreview').innerHTML = `<img src="${pendingImageData}" style="max-width:100%;max-height:380px;border-radius:6px;display:block;margin:12px auto">`;
+        document.getElementById('imageSaveBtn').disabled = false;
+        document.getElementById('pasteZone').textContent = '✓ Image ready — click Save';
+      };
+      reader.readAsDataURL(blob);
+      e.preventDefault();
+      return;
+    }
+  }
+  showToast('No image found in what you pasted');
+}
+
+async function saveImageModal() {
+  if (!pendingImageData || !pendingImageItemId) return;
+  try {
+    await saveImage(pendingImageItemId, pendingImageData);
+    const item = state.bucketList.find(i => i.id === pendingImageItemId);
+    if (item) item.hasImage = true;
+    saveState();
+    closeModal('imageModal');
+    renderBucketList();
+    showToast('Inspiration image saved');
+  } catch(e) {
+    showToast('Could not save image — try a smaller one.');
+  }
+}
+
+async function removeItemImage(itemId) {
+  try { await deleteImage(itemId); } catch(e) {}
+  const item = state.bucketList.find(i => i.id === itemId);
+  if (item) item.hasImage = false;
+  saveState();
+  closeModal('imageModal');
+  renderBucketList();
+  showToast('Image removed');
 }
 
 function findGoal(areaId, horizonKey, goalId) {
@@ -915,7 +1118,7 @@ function renderHeatmap() {
   }).join('');
 
   const step = heatMode === 'daily' ? Math.ceil(n/8) : Math.ceil(n/8);
-  axis.innerHTML = columns.map((c,i) => `<span>${i % step === 0 ? dateLabel(c) : ''}</span>`).join('');
+  axis.innerHTML = columns.map((c,i) => `<span>${i % step === 0 ? dateLabelAxis(c) : ''}</span>`).join('');
 }
 
 // ===================== AREAS SETTINGS =====================
@@ -962,11 +1165,12 @@ function showPage(p) {
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
   document.getElementById('page-' + p).classList.add('active');
-  document.querySelectorAll('.tab')[['wheel','log','values','goals','history','areas'].indexOf(p)].classList.add('active');
+  document.querySelectorAll('.tab')[['wheel','log','values','bucket','goals','history','areas'].indexOf(p)].classList.add('active');
 
   if (p === 'wheel') renderWheel();
   if (p === 'log') renderLogEntries();
-  if (p === 'values') { renderValues(); renderBucketList(); }
+  if (p === 'values') renderValues();
+  if (p === 'bucket') renderBucketList();
   if (p === 'goals') { renderGoalsDashboard(); renderGoalsArchive(); }
   if (p === 'history') { populateHeatPeriod(); renderHeatmap(); }
   if (p === 'areas') renderAreasSettings();
